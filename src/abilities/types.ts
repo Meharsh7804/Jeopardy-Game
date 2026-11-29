@@ -106,7 +106,7 @@ export interface AbilityDef {
   autoTarget?: boolean; // target resolved automatically (stealAuto / solos)
   needsChoice?: boolean; // operator drops options in at activation or during buzzing
   immediate?: boolean; // host resolves on activation (boost/steal/tax/halve)
-  emoji: string; // compact icon for pills & chips
+  lifecycle?: "immediate" | "question" | "carryForward";  emoji: string; // compact icon for pills & chips
   accent: "primary" | "secondary" | "warning" | "danger" | "success" | "ink";
 }
 

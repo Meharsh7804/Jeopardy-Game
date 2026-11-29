@@ -22,6 +22,17 @@ export const isImmediateKind = (kind?: AbilityKind): boolean =>
   kind === "prime";
 
 /** Carry-forward kinds survive question boundaries until the engine consumes them. */
+export const isCarryForwardKind = (kind?: AbilityKind): boolean =>
+  kind === "rollNow" ||
+  kind === "refuel" ||
+  kind === "echo" ||
+  kind === "chaseMult" ||
+  kind === "secondChance" ||
+  kind === "halfWrong" ||
+  kind === "shield" ||
+  kind === "frontOfLine" ||
+  kind === "risky";
+
 export const isQuestionScopedKind = (kind?: AbilityKind): boolean =>
   kind === "clue" ||
   kind === "clueSkeleton" ||
@@ -376,7 +387,9 @@ export const buzzGate = (args: {
   for (const fx of active) {
     const windowMs = getAbilityForAvatar(fx.abilityId)?.params?.windowMs;
     // The owner-only window has lapsed — release the lock for everyone.
-    if (openedAt && windowMs && Date.now() - openedAt >= windowMs) continue;
+    const start = openedAt && openedAt > 0 ? openedAt : (((fx as any).appliedAt ?? (fx as any).createdAt) || 0);
+    if (start && windowMs && Date.now() - start >= windowMs) continue;
+    if (!start && windowMs) continue;
     if (fx.kind === "silence" && fx.targetId === meId) return "muted";
     if (fx.kind === "windowLock") {
       if (fx.playerId === meId) return "owner";

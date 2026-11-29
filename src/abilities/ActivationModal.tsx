@@ -59,7 +59,13 @@ export const ActivationModal: React.FC<ActivationModalProps> = ({
   const ring = ACCENT_RING[def.accent] ?? ACCENT_RING.primary;
   const needsRoll = def.params?.roll;
 
-  const canConfirm = needsRoll ? !!rolled : def.needsTarget ? !!targetId : true;
+  const OPPONENT_ABILITIES = new Set([
+    "taxNow","confiscate","stealNow","halveNow","swapNow","grabHighest","copyLeader",
+    "draft","jinx","trapWrong","silence","jailWrong","modiShare",
+  ]);
+  const isSolo = players.filter((p) => p.id !== meId).length === 0;
+  const soloBlocked = isSolo && OPPONENT_ABILITIES.has(def.kind);
+  const canConfirm = soloBlocked ? false : (needsRoll ? !!rolled : def.needsTarget ? !!targetId : true);
 
   const handleConfirm = () => {
     if (!canConfirm) return;
@@ -192,6 +198,11 @@ export const ActivationModal: React.FC<ActivationModalProps> = ({
             </div>
           )}
 
+          {soloBlocked && (
+            <div className="p-3 rounded-2xl bg-[#FF3B1D]/15 border border-[#FF3B1D]/40 text-[#FF3B1D] text-sm font-bold uppercase tracking-widest text-center">
+              REQUIRES OPPONENTS
+            </div>
+          )}
           <button
             onClick={handleConfirm}
             disabled={!canConfirm}

@@ -42,6 +42,7 @@ import type {
 import { getAbilityForAvatar } from "../abilities/config";
 import {
   isQuestionScopedKind,
+  isCarryForwardKind,
   isImmediateKind,
   computeCorrectAward,
   computeWrongPenalty,
@@ -168,6 +169,7 @@ const questionScopedEffectPlayers = (room: Room, qId: string | undefined): strin
     .filter(
       ([, e]) =>
         isQuestionScopedKind(e.kind) &&
+        !isCarryForwardKind(e.kind) &&
         e.status === "applied" &&
         e.appliedToQuestionId === qId,
     )
@@ -571,7 +573,10 @@ const code = genId(6);
         : {};
       const abilityUpdates: Record<string, any> = {};
       for (const [pid, fx] of Object.entries(liveEffects)) {
-        if (isQuestionScopedKind(fx.kind) && fx.status === "pending") {
+        if (isCarryForwardKind(fx.kind)) {
+          abilityUpdates[`abilityEffects/${pid}/status`] = "applied";
+          abilityUpdates[`abilityEffects/${pid}/appliedToQuestionId`] = question.id;
+        } else if (isQuestionScopedKind(fx.kind) && fx.status === "pending") {
           abilityUpdates[`abilityEffects/${pid}/status`] = "applied";
           abilityUpdates[`abilityEffects/${pid}/appliedToQuestionId`] = question.id;
         }
@@ -996,12 +1001,17 @@ const code = genId(6);
           }
         : prev,
     );
+    const extraCleanup: Record<string, any> = {};
+    for (const [pid, fx] of Object.entries(room.abilityEffects || {})) {
+      if (fx?.kind === "secondChance") extraCleanup[`abilityEffects/${pid}`] = null;
+    }
     await update(ref(db, `rooms/${roomCode}`), {
       phase: "board" as RoomPhase,
       activeQuestion: null,
       buzzes: null as any,
       [`completedQuestions/${qId}`]: true,
       ...effectCleanupUpdates(room, qId),
+      ...extraCleanup,
     });
   }, [roomCode, room]);
 
@@ -1278,6 +1288,14 @@ const existingRoom = snap.val() as Room;
       if (room.abilityEffects?.[myId]) {
         throw new Error("You already have an ability active.");
       }
+      const OPPONENT_ABILITIES = new Set([
+        "taxNow","confiscate","stealNow","halveNow","swapNow","grabHighest","copyLeader",
+        "draft","jinx","trapWrong","silence","jailWrong","modiShare",
+      ]);
+      const opponentCount = Object.keys(room.players || {}).filter((pid) => pid !== myId).length;
+      if (opponentCount === 0 && OPPONENT_ABILITIES.has(def.kind)) {
+        throw new Error("REQUIRES OPPONENTS");
+      }
 
       const resolution = resolveAutoTarget(room.players, myId, def.params?.targetMode);
       const effect: RoomAbilityEffect = sanitize({
@@ -1290,21 +1308,156 @@ const existingRoom = snap.val() as Room;
           option ??
           (def.params?.roll ? jokerRoll() : def.kind === "risky" ? "risk" : undefined),
         immediate: isImmediateKind(def.kind),
-        status: "pending",
+        status: (room.activeQuestion?.questionId ? "applied" : "pending"),
+        appliedToQuestionId: room.activeQuestion?.questionId,
         createdAt: Date.now(),
       });
 
-      const effRef = ref(db, `rooms/${roomCode}/abilityEffects/${myId}`);
-      const claim = await runTransaction(effRef, (cur) => {
-        if (cur) return undefined; // already claimed → abort
-        return effect;
-      });
-      if (!claim.committed) {
-        throw new Error("Ability already active.");
+      if (isImmediateKind(def.kind)) {
+        // Atomic immediate resolution: compute + persist scores in one transaction,
+        // no host-watcher dependency.
+        const roomRef = ref(db, `rooms/${roomCode}`);
+        const tx = await runTransaction(roomRef, (cur: any) => {
+          if (!cur) return cur;
+          const player = cur.players?.[myId];
+          if (!player || player.abilityUsed) return undefined; // abort
+          const fxExisting = cur.abilityEffects?.[myId];
+          if (fxExisting?.resolvedAt) return undefined; // already resolved
+          const players = cur.players || {};
+          const completed = cur.completedQuestions || {};
+          const updates: Record<string, any> = {};
+          const roundScore = Math.round;
+          const kind = def.kind;
+          if (kind === "doubleNow") {
+            const pid = myId;
+            const amt = players[pid]?.score ?? 0;
+            updates[`players/${pid}/score`] = amt * 2;
+          } else if (kind === "multiplyNow") {
+            const mult = def.params?.mult ?? 2;
+            const curScore = players[myId]?.score ?? 0;
+            updates[`players/${myId}/score`] = roundScore(curScore * mult);
+          } else if (kind === "prime") {
+            updates[`players/${myId}/score`] = (players[myId]?.score ?? 0) + 250;
+          } else if (kind === "subCount") {
+            const completedCount = Object.keys(completed).filter((k) => completed[k]).length;
+            updates[`players/${myId}/score`] = (players[myId]?.score ?? 0) + completedCount * 50;
+          } else if (kind === "copyLeader") {
+            const others = Object.values(players).filter((p: any) => p.id !== myId) as any[];
+            const leader = others.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
+            if (leader) updates[`players/${myId}/score`] = leader.score ?? 0;
+          } else if (kind === "grabHighest") {
+            const others = Object.values(players).filter((p: any) => p.id !== myId) as any[];
+            const target = others.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
+            if (target) {
+              const pct = def.params?.pct ?? 0.9;
+              const amt = roundScore((target.score ?? 0) * pct);
+              updates[`players/${target.id}/score`] = (target.score ?? 0) - amt;
+              updates[`players/${myId}/score`] = (players[myId]?.score ?? 0) + amt;
+            }
+          } else if (kind === "stealNow" || kind === "stealAuto") {
+            const tid = targetId ?? resolution;
+            const target = tid ? players[tid] : undefined;
+            if (target) {
+              const pct = def.params?.pct ?? 0.25;
+              const amt = roundScore((target.score ?? 0) * pct);
+              updates[`players/${tid}/score`] = (target.score ?? 0) - amt;
+              updates[`players/${myId}/score`] = (players[myId]?.score ?? 0) + amt;
+            }
+          } else if (kind === "halveNow") {
+            const tid = targetId ?? resolution ?? myId;
+            const target = players[tid];
+            if (target) {
+              updates[`players/${tid}/score`] = roundScore((target.score ?? 0) / 2);
+            }
+          } else if (kind === "taxNow") {
+            let total = 0;
+            for (const pid of Object.keys(players)) {
+              if (pid === myId) continue;
+              const amt = roundScore((players[pid]?.score ?? 0) * 0.15);
+              total += amt;
+              updates[`players/${pid}/score`] = (players[pid]?.score ?? 0) - amt;
+            }
+            updates[`players/${myId}/score`] = (players[myId]?.score ?? 0) + total;
+          } else if (kind === "confiscate") {
+            let total = 0;
+            for (const pid of Object.keys(players)) {
+              if (pid === myId) continue;
+              const amt = roundScore((players[pid]?.score ?? 0) * 0.1);
+              total += amt;
+              updates[`players/${pid}/score`] = (players[pid]?.score ?? 0) - amt;
+            }
+            updates[`players/${myId}/score`] = (players[myId]?.score ?? 0) + total;
+          } else if (kind === "swapNow") {
+            const tid = targetId ?? resolution;
+            const target = tid ? players[tid] : undefined;
+            if (target) {
+              const a = players[myId]?.score ?? 0;
+              const b = target.score ?? 0;
+              updates[`players/${myId}/score`] = b;
+              updates[`players/${tid}/score`] = a;
+            }
+          }
+          for (const [k, v] of Object.entries(updates)) {
+            // apply to cur
+            const parts = k.split("/");
+            if (parts[0] === "players" && parts[2] === "score") {
+              if (!cur.players) cur.players = {};
+              if (!cur.players[parts[1]]) cur.players[parts[1]] = {};
+              cur.players[parts[1]].score = v;
+            }
+          }
+          if (!cur.scoreHistory) cur.scoreHistory = {};
+          const entryId = `sh_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          cur.scoreHistory[entryId] = {
+            id: entryId,
+            timestamp: Date.now(),
+            description: `${players[myId]?.name ?? "Player"} ${def.abilityName}`,
+            teamId: myId,
+            changeAmount: (updates[`players/${myId}/score`] ?? players[myId]?.score ?? 0) - (players[myId]?.score ?? 0),
+            previousScore: players[myId]?.score ?? 0,
+            newScore: updates[`players/${myId}/score`] ?? players[myId]?.score ?? 0,
+          };
+          if (!cur.players) cur.players = {};
+          if (!cur.players[myId]) cur.players[myId] = {};
+          cur.players[myId].abilityUsed = true;
+          cur.lastAbilityEvent = {
+            id: genId(8),
+            playerId: myId,
+            playerName: players[myId]?.name ?? "Player",
+            avatarId: def.avatarId,
+            abilityId: def.id,
+            abilityName: def.abilityName,
+            summary: def.abilityName,
+            timestamp: Date.now(),
+          };
+          // write updates to cur
+          for (const [k, v] of Object.entries(updates)) {
+            const parts = k.split("/");
+            if (parts[0] === "players") {
+              if (!cur.players[parts[1]]) cur.players[parts[1]] = {};
+              cur.players[parts[1]][parts[2]] = v;
+            }
+          }
+          cur.abilityEffects = cur.abilityEffects || {};
+          cur.abilityEffects[myId] = null;
+          return cur;
+        });
+        if (!tx.committed) {
+          throw new Error("Ability already active.");
+        }
+      } else {
+        const effRef = ref(db, `rooms/${roomCode}/abilityEffects/${myId}`);
+        const claim = await runTransaction(effRef, (cur) => {
+          if (cur) return undefined;
+          return effect;
+        });
+        if (!claim.committed) {
+          throw new Error("Ability already active.");
+        }
+        await update(ref(db, `rooms/${roomCode}`), {
+          [`players/${myId}/abilityUsed`]: true,
+        });
       }
-      await update(ref(db, `rooms/${roomCode}`), {
-        [`players/${myId}/abilityUsed`]: true,
-      });
     },
     [roomCode, room, myId],
   );
@@ -1451,7 +1604,7 @@ const existingRoom = snap.val() as Room;
         updates[`scoreHistory/${entry.id}`] = entry;
       } else if (fx.kind === "copyLeader") {
         const pid = fx.playerId;
-        const leader = leaderOf(players);
+        const leader = highestOf(players, pid);
         const targetScore = leader ? leader.score : players[pid]?.score ?? 0;
         const current = players[pid]?.score ?? 0;
         const delta = targetScore - current;

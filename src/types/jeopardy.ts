@@ -149,6 +149,16 @@ export interface Room {
   startAt?: number; // server-resolved timestamp when the start countdown began
   createdAt: number;
   matchCount?: number;
+  lastAbilityEvent?: {
+    id: string;
+    playerId: string;
+    playerName: string;
+    avatarId?: string;
+    abilityId: string;
+    abilityName: string;
+    summary: string;
+    timestamp: number;
+  } | null;
 }
 // ─── Local UI / quiz library types ───────────────────────────────────────────
 

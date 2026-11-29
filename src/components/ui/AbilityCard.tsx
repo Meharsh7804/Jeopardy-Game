@@ -4,6 +4,7 @@ import { Zap, Lock, Check, ChevronRight } from "lucide-react";
 import type { RoomPlayer, RoomAbilityEffect } from "../../types/jeopardy";
 import type { AbilityDef } from "../../abilities/types";
 import { getAbilityForAvatar } from "../../abilities/config";
+import { isCarryForwardKind } from "../../abilities/engine";
 import { getAvatarByIdOrSeed } from "../../utils/avatarImages";
 
 const ACCENT_RGB: Record<string, string> = {
@@ -222,7 +223,7 @@ export const AbilityCard: React.FC<AbilityCardProps> = ({
                   className="inline-flex items-center gap-1 text-[10px] font-black text-success-accent uppercase tracking-widest animate-pulse"
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-success-accent animate-pulse" />
-                  {fx?.kind === "risky" ? "Activated — pick your risk" : "Ability live now"}
+                  {fx?.kind === "risky" ? "Activated — pick your risk" : isCarryForwardKind(fx?.kind) ? "ARMED // CARRYING FORWARD" : "Ability live now"}
                 </motion.span>
               ) : ready ? (
                 <motion.span
