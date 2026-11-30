@@ -53,6 +53,7 @@ interface RoomLobbyProps {
   onCreateQuiz: () => void;
   onEditQuiz: (quiz: Quiz) => void;
   onOpenProfile?: () => void;
+  onOpenCategories?: () => void;
 }
 
 export const RoomLobby: React.FC<RoomLobbyProps> = ({
@@ -61,6 +62,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
   onCreateQuiz,
   onEditQuiz,
   onOpenProfile,
+  onOpenCategories,
 }) => {
   const { createRoom, joinRoom, loading, error, myId } = useRoom();
   const { quizzes } = useQuizLibrary();
@@ -951,6 +953,9 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
               </div>
             </button>
             <button onClick={() => setHowToOpen(true)} className="hidden lg:inline-flex px-3 py-2 border-2 border-[#111111] bg-[#F4EFE6] font-mono text-[0.75rem] font-bold tracking-[0.12em] uppercase shadow-[2px_2px_0_#111111] hover:bg-[#FFD60A] transition-colors">{t("howToPlay")}</button>
+            {onOpenCategories && (
+              <button onClick={onOpenCategories} className="hidden sm:inline-flex px-3 py-2 border-2 border-[#111111] bg-[#FFD60A] font-mono text-[0.75rem] font-bold tracking-[0.12em] uppercase shadow-[2px_2px_0_#111111] hover:bg-[#ffe34d] transition-colors">CATEGORIES</button>
+            )}
             <button
               onClick={() => updateSettings({ isSoundMuted: !settings.isSoundMuted })}
               className="w-10 h-10 border-2 border-[#111111] bg-white shadow-[2px_2px_0_#111111] flex items-center justify-center hover:bg-[#F4EFE6] transition-colors"
@@ -964,11 +969,16 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
             </button>
           </div>
         </div>
-        <div className="md:hidden mt-2 flex">
+        <div className="md:hidden mt-2 flex items-center gap-2 flex-wrap">
           <button onClick={() => setOnAirMode((m) => (m === "live" ? "rehearsal" : "live"))} className="inline-flex items-center gap-2 px-3 py-1.5 border-2 border-[#111111] bg-white font-mono text-[0.75rem] font-bold tracking-[0.1em] uppercase shadow-[2px_2px_0_#111111]">
             <span className={`w-2 h-2 rounded-full border border-[#111111] ${onAirMode === "live" ? "bg-[#FF3B1D] bwq-onair-dot" : "bg-[#2563EB]"}`} />
             {onAirMode === "live" ? `ON AIR · ${liveRooms}R · ${livePlayers}P` : "REHEARSAL MODE"}
           </button>
+          {onOpenCategories && (
+            <button onClick={onOpenCategories} className="inline-flex items-center gap-2 px-3 py-1.5 border-2 border-[#111111] bg-[#FFD60A] font-mono text-[0.75rem] font-bold tracking-[0.1em] uppercase shadow-[2px_2px_0_#111111]">
+              CATEGORIES
+            </button>
+          )}
         </div>
       </header>
 

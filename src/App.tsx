@@ -16,8 +16,9 @@ const HostRoom = lazy(() => import('./components/HostRoom').then((m) => ({ defau
 const PlayerRoom = lazy(() => import('./components/PlayerRoom').then((m) => ({ default: m.PlayerRoom })));
 const QuizEditor = lazy(() => import('./components/QuizEditor').then((m) => ({ default: m.QuizEditor })));
 const ProfilePage = lazy(() => import('./components/ProfilePage').then((m) => ({ default: m.ProfilePage })));
+const CategoryDirectory = lazy(() => import('./components/CategoryDirectory').then((m) => ({ default: m.CategoryDirectory })));
 
-type AppView = 'lobby' | 'host' | 'player' | 'editor' | 'profile';
+type AppView = 'lobby' | 'host' | 'player' | 'editor' | 'profile' | 'categories';
 
 function AppContent() {
   const { room, isHost, leaveRoom, hydrated } = useRoom();
@@ -40,10 +41,16 @@ function AppContent() {
 
   // ── Browser Back via popstate ─────────────────────────────────────────────
   const handlePopState = useCallback(() => {
-    const hash = window.location.hash.replace('#', '').trim();
+    const hash = window.location.hash.replace('#', '').trim().toLowerCase();
+    const stateView = (window.history.state as { view?: string } | null)?.view;
+    const target = (stateView || hash || '').toLowerCase();
+    if (target === 'categories') { setView('categories'); return; }
+    if (target === 'profile') { setView('profile'); return; }
     if (!hash && (view === 'host' || view === 'player') && room) {
       leaveRoom();
+      return;
     }
+    if (!target) setView('lobby');
   }, [view, room, leaveRoom]);
 
   useEffect(() => {
@@ -79,9 +86,19 @@ function AppContent() {
   };
   const handleOpenProfile = () => {
     setView('profile');
+    history.pushState({ view: 'profile' }, '', '#profile');
   };
   const handleCloseProfile = () => {
     setView('lobby');
+    history.replaceState({ view: 'lobby' }, '', window.location.pathname);
+  };
+  const handleOpenCategories = () => {
+    setView('categories');
+    history.pushState({ view: 'categories' }, '', '#categories');
+  };
+  const handleCloseCategories = () => {
+    setView('lobby');
+    history.replaceState({ view: 'lobby' }, '', window.location.pathname);
   };
 
   let content: ReactNode;
@@ -113,6 +130,12 @@ function AppContent() {
         <ProfilePage onBack={handleCloseProfile} />
       </Suspense>
     );
+  } else if (view === 'categories') {
+    content = (
+      <Suspense fallback={<LoadingSplash message="Loading categories…" />}>
+        <CategoryDirectory onBack={handleCloseCategories} />
+      </Suspense>
+    );
   } else {
     content = (
       <RoomLobby
@@ -121,6 +144,7 @@ function AppContent() {
         onCreateQuiz={handleCreateQuiz}
         onEditQuiz={handleEditQuiz}
         onOpenProfile={handleOpenProfile}
+        onOpenCategories={handleOpenCategories}
       />
     );
   }
