@@ -573,6 +573,12 @@ const code = genId(6);
         : {};
       const abilityUpdates: Record<string, any> = {};
       for (const [pid, fx] of Object.entries(liveEffects)) {
+        // Deadpool's second chance that has already absorbed a wrong answer must
+        // not carry into a new question �?" consume it here.
+        if (fx?.kind === "secondChance" && fx?.secondChanceUsed) {
+          abilityUpdates[`abilityEffects/${pid}`] = null;
+          continue;
+        }
         if (isCarryForwardKind(fx.kind)) {
           abilityUpdates[`abilityEffects/${pid}/status`] = "applied";
           abilityUpdates[`abilityEffects/${pid}/appliedToQuestionId`] = question.id;
@@ -1003,7 +1009,9 @@ const code = genId(6);
     );
     const extraCleanup: Record<string, any> = {};
     for (const [pid, fx] of Object.entries(room.abilityEffects || {})) {
-      if (fx?.kind === "secondChance") extraCleanup[`abilityEffects/${pid}`] = null;
+      // Only clean up a second chance that has already been spent on this
+      // question. Armed (unused) effects keep carrying forward.
+      if (fx?.kind === "secondChance" && fx?.secondChanceUsed) extraCleanup[`abilityEffects/${pid}`] = null;
     }
     await update(ref(db, `rooms/${roomCode}`), {
       phase: "board" as RoomPhase,

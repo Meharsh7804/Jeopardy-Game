@@ -59,6 +59,7 @@ export const PlayerRoom: React.FC<PlayerRoomProps> = ({ onLeave }) => {
 
   // Player read-only audio monitor state
   const playerAudioRef = useRef<HTMLAudioElement>(null);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [playerCurrentTime, setPlayerCurrentTime] = useState(0);
   const [playerDuration, setPlayerDuration] = useState(0);
   const formatTime = (s: number) => {
@@ -78,10 +79,29 @@ export const PlayerRoom: React.FC<PlayerRoomProps> = ({ onLeave }) => {
     }
     if (aq.audioPlaying === false) {
       audio.pause();
+      setAudioBlocked(false);
     } else {
-      audio.play().catch(() => {});
+      audio.play().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
     }
   }, [room?.activeQuestion?.audioPlaying, room?.activeQuestion?.audioCurrentTime]);
+
+  // Autoplay attempt when a new audio question opens
+  useEffect(() => {
+    const audio = playerAudioRef.current;
+    const aq = room?.activeQuestion;
+    if (!audio || !aq || !isAudioQuestion(aq as any)) return;
+    setAudioBlocked(false);
+    audio.currentTime = 0;
+    audio.play().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
+  }, [room?.activeQuestion?.questionId]);
+
+  // Clean up when question closes
+  useEffect(() => {
+    if (room?.activeQuestion) return;
+    const audio = playerAudioRef.current;
+    if (audio) { audio.pause(); audio.currentTime = 0; }
+    setAudioBlocked(false);
+  }, [room?.activeQuestion]);
   const [copied, setCopied] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
 
@@ -662,6 +682,37 @@ export const PlayerRoom: React.FC<PlayerRoomProps> = ({ onLeave }) => {
     (p) => p.id === myId || !isHidden(p.id, room.abilityEffects),
   );
 
+  const standingsStrip = (
+    <div className="shrink-0 border-t-2 border-[#111111] bg-[#FFFFFF] px-4 py-3">
+      <div className="max-w-7xl mx-auto">
+        <div className="flex items-center justify-between mb-2">
+          <span className="font-mono text-[11px] font-black uppercase tracking-[0.12em] text-[#111111]">LIVE STANDINGS</span>
+          <span className="font-mono text-[10px] font-bold text-[#111111]/50">{visiblePlayers.length} PLAYERS</span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
+          {visiblePlayers.map((p, i) => {
+            const isMe = p.id === myId;
+            return (
+              <div
+                key={p.id}
+                className={`border-2 border-[#111111] p-2 flex items-center gap-2 ${isMe ? "bg-[#FFE600] shadow-[3px_3px_0_#111111]" : "bg-[#F4EFE6]"}`}
+              >
+                <span className="font-mono text-xs font-black w-6 shrink-0">#{i + 1}</span>
+                <PlayerAvatar seed={p.id} avatar={p.avatar} name={p.name} size={32} className="!rounded-none w-8 h-8 border-2 border-[#111111] shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-xs uppercase truncate leading-none">{p.name}</div>
+                  <div className="font-mono text-[10px] font-bold mt-1">{p.score} PTS</div>
+                  {isMe && <div className="font-mono text-[9px] font-black mt-1">#{i + 1} OF {visiblePlayers.length}</div>}
+                </div>
+                {isMe && <span className="bg-[#111111] text-[#FFE600] px-1.5 py-0.5 font-mono text-[9px] font-black uppercase shrink-0">YOU</span>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="h-screen max-h-screen flex flex-col select-none bg-transparent relative overflow-hidden">
       {/* Achievement unlocked popups */}
@@ -998,13 +1049,7 @@ export const PlayerRoom: React.FC<PlayerRoomProps> = ({ onLeave }) => {
                 </div>
 
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="hidden md:flex items-center gap-1.5 overflow-x-auto max-w-[22rem] custom-scrollbar">
-                    {visiblePlayers.map((p, i) => (
-                      <div key={p.id} className={`border-2 border-[#111111] px-2.5 py-1 font-mono text-[10px] font-bold uppercase whitespace-nowrap ${p.id === myId ? "bg-[#FFD60A] text-[#111111]" : "bg-[#F4EFE6] text-[#111111]"}`}>
-                        #{i + 1} {p.name} • {p.score}
-                      </div>
-                    ))}
-                  </div>
+                  {/* cramped mini-leaderboard removed; see LIVE STANDINGS panel below */}
                   <button type="button" onClick={() => setShowSettings(true)} title={t('settingsTitle')} className="w-9 h-9 bg-[#FFFFFF] hover:bg-[#FFD60A] border-2 border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center rounded-none shrink-0">
                     <SettingsIcon className="w-4 h-4 text-[#111111]" />
                   </button>
@@ -1067,6 +1112,8 @@ export const PlayerRoom: React.FC<PlayerRoomProps> = ({ onLeave }) => {
                   <div className="flex-1 flex items-center justify-center font-mono text-sm font-bold uppercase tracking-[0.08em] text-[#111111]/50">Loading Board...</div>
                 )}
               </div>
+
+              {standingsStrip}
 
               {/* 3. Single Horizontal Power-Up Console Strip */}
               <div className="bg-[#111111] text-[#FFFFFF] border-t-2 border-[#111111] px-4 sm:px-6 py-2.5 shrink-0">
@@ -1171,9 +1218,19 @@ export const PlayerRoom: React.FC<PlayerRoomProps> = ({ onLeave }) => {
                           ref={playerAudioRef}
                           src={aq.mediaUrl}
                           className="hidden"
+                          autoPlay
                           onTimeUpdate={(e) => setPlayerCurrentTime((e.target as HTMLAudioElement).currentTime)}
                           onLoadedMetadata={(e) => setPlayerDuration((e.target as HTMLAudioElement).duration || 0)}
                         />
+                        {audioBlocked && (
+                          <button
+                            type="button"
+                            onClick={() => { playerAudioRef.current?.play().then(() => setAudioBlocked(false)).catch(() => {}); }}
+                            className="w-full mb-3 py-3 bg-[#FF3B1D] text-[#FFFFFF] border-2 border-[#111111] shadow-[4px_4px_0_#111111] font-['Archivo_Black'] text-sm uppercase tracking-[0.08em]"
+                          >
+                            🔊 TAP TO PLAY AUDIO
+                          </button>
+                        )}
                         <div className="w-full bg-[#FFFFFF] border-[3px] border-[#111111] shadow-[4px_4px_0px_#111111] p-4 sm:p-5 rounded-none">
                           <div className="flex items-center justify-between gap-2 mb-3">
                             <span className="font-['Archivo_Black'] text-sm text-[#111111] uppercase"> AUDIO CLUE</span>
@@ -1290,6 +1347,8 @@ export const PlayerRoom: React.FC<PlayerRoomProps> = ({ onLeave }) => {
                   </div>
                 </div>
               </div>
+
+              {standingsStrip}
 
               {/* Bottom Console Strip */}
               <div className="bg-[#111111] text-[#FFD60A] border-t-2 border-[#111111] px-4 py-2.5 flex items-center justify-between gap-3 font-mono text-xs font-bold uppercase tracking-[0.06em] shrink-0">

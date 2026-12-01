@@ -349,6 +349,22 @@ export const HostRoom: React.FC<HostRoomProps> = ({ onLeave }) => {
     }
   }, [room.activeQuestion?.audioPlaying, room.activeQuestion?.audioCurrentTime]);
 
+  // Autoplay when a new audio question opens
+  useEffect(() => {
+    const audio = hostAudioRef.current;
+    const aq = room.activeQuestion;
+    if (!audio || !aq || !isAudioQuestion(aq as any)) return;
+    audio.currentTime = 0;
+    audio.play().catch(() => {});
+  }, [room.activeQuestion?.questionId]);
+
+  // Clean up when question closes
+  useEffect(() => {
+    if (room.activeQuestion) return;
+    const audio = hostAudioRef.current;
+    if (audio) { audio.pause(); audio.currentTime = 0; }
+  }, [room.activeQuestion]);
+
   const activeLocalQuestion = quiz?.categories
     .flatMap((c) => c.questions)
     .find((q) => q.id === room.activeQuestion?.questionId);
@@ -681,8 +697,8 @@ export const HostRoom: React.FC<HostRoomProps> = ({ onLeave }) => {
                     })()}
                     <div className="flex-1 px-8 py-6 flex flex-col items-center justify-center text-center bg-[#FFFFFF] overflow-y-auto min-h-0">
                       {room.activeQuestion.mediaUrl && !isAudioQuestion(room.activeQuestion) && (
-                        <div className="relative overflow-hidden border-2 border-[#111111] shadow-[4px_4px_0_#111111] mx-auto max-w-full max-h-52 bg-black mb-4 shrink-0">
-                          <MediaViewer url={room.activeQuestion.mediaUrl} type={room.activeQuestion.type as any} audioPlaying={room.activeQuestion.audioPlaying} className="max-h-52 object-contain" />
+                        <div className="relative overflow-hidden border-2 border-[#111111] shadow-[4px_4px_0_#111111] mx-auto max-w-full max-h-[42vh] bg-black mb-4 shrink-0">
+                          <MediaViewer url={room.activeQuestion.mediaUrl} type={room.activeQuestion.type as any} audioPlaying={room.activeQuestion.audioPlaying} className="max-h-[42vh] w-auto max-w-full object-contain mx-auto" />
                         </div>
                       )}
                       {isAudioQuestion(room.activeQuestion) && (
@@ -692,6 +708,7 @@ export const HostRoom: React.FC<HostRoomProps> = ({ onLeave }) => {
                             ref={hostAudioRef}
                             src={room.activeQuestion.mediaUrl}
                             className="hidden"
+                            autoPlay
                             onTimeUpdate={(e) => setHostCurrentTime((e.target as HTMLAudioElement).currentTime)}
                             onLoadedMetadata={(e) => setHostDuration((e.target as HTMLAudioElement).duration || 0)}
                             onEnded={() => { setAudioPlaying(false, hostAudioRef.current?.currentTime ?? 0); }}

@@ -251,7 +251,7 @@ export const computeCorrectAward = (args: {
       consume.push(ownerId);
     }
     if (fx.kind === "secondChance" && fx.secondChanceUsed) {
-      points = round(points / 2);
+      points = Math.round(value * 0.5);
       reboundHalf = true;
       notes.push("Bounce-back half");
       consume.push(ownerId);
@@ -320,7 +320,7 @@ export const computeWrongPenalty = (args: {
     } else if (fx.kind === "secondChance" && !fx.secondChanceUsed) {
       penalty = 0;
       forgiven = true;
-      keepBuzz = true;
+      keepBuzz = false;
       wrongCount = false;
       note = "Bounce-back kept the buzz";
     } else if (fx.kind === "secondChance" && fx.secondChanceUsed) {
@@ -378,6 +378,10 @@ export const buzzGate = (args: {
 }): "muted" | "allowed" | "owner" => {
   const { meId, effects, appliedToQuestionId, jail, openedAt } = args;
   if (jail && jail.includes(meId)) return "muted";
+  // Deadpool's second chance: once it has absorbed a wrong answer, never block
+  // the re-buzz on this question (even under window locks / silence).
+  const myFx = effects?.[meId];
+  if (myFx?.kind === "secondChance" && myFx.secondChanceUsed) return "allowed";
   const active = Object.values(effects || {}).filter(
     (e) =>
       (e.kind === "windowLock" || e.kind === "silence") &&
